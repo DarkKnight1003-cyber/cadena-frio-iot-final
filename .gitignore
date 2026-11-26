@@ -1,0 +1,7 @@
+# Archivos que nunca se suben (claves, llaves y datos)
+.env
+*.pem
+mcp.json
+servidor/mosquitto/passwd
+__pycache__/
+*.log

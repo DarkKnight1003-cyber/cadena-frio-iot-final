@@ -1,0 +1,76 @@
+services:
+  # Bróker MQTT: recibe los mensajes de las ESP32
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mosquitto
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+
+  # Base de datos de series de tiempo (solo accesible desde el propio servidor)
+  influxdb:
+    image: influxdb:2.7
+    container_name: influxdb
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8086:8086"
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=${INFLUX_USER}
+      - DOCKER_INFLUXDB_INIT_PASSWORD=${INFLUX_PASSWORD}
+      - DOCKER_INFLUXDB_INIT_ORG=cadena_frio
+      - DOCKER_INFLUXDB_INIT_BUCKET=lecturas_iot
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${INFLUX_TOKEN}
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+
+  # Dashboard y alertas
+  grafana:
+    image: grafana/grafana-oss:latest
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - influxdb
+
+  # Programa que pasa los mensajes MQTT a InfluxDB
+  ingesta:
+    build: ./ingesta
+    container_name: ingesta
+    restart: unless-stopped
+    environment:
+      - MQTT_HOST=mosquitto
+      - MQTT_USER=cadena_frio_iot
+      - MQTT_PASSWORD=${MQTT_PASSWORD}
+      - INFLUX_URL=http://influxdb:8086
+      - INFLUX_TOKEN=${INFLUX_TOKEN}
+    depends_on:
+      - mosquitto
+      - influxdb
+
+  # Servidor MCP: permite consultar los datos en lenguaje natural
+  mcp:
+    build: ./mcp
+    container_name: mcp
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - INFLUX_URL=http://influxdb:8086
+      - INFLUX_TOKEN=${INFLUX_TOKEN}
+      - MCP_TOKEN=${MCP_TOKEN}
+    depends_on:
+      - influxdb
+
+volumes:
+  influxdb-data:
+  grafana-data:
