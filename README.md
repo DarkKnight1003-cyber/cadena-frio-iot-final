@@ -1,4 +1,4 @@
-# Monitoreo de cadena de frío con IoT e inteligencia artificial
+﻿# Monitoreo de cadena de frío con IoT e inteligencia artificial
 
 ## Descripción del caso
 
@@ -32,7 +32,7 @@ Un servicio de ingesta escrito en Python se suscribe al broker Mosquitto y guard
 
 Este modelo reconoce cuatro situaciones de la caja: reposo (quieta), transporte (llevada con movimiento continuo y suave), golpe (impacto corto) y volcada (caja tumbada). Se entrenó en Edge Impulse, en el proyecto `cadena-frio-movimiento`, con el acelerómetro y el giroscopio de un MPU6050 conectado a una ESP32 por I2C (SDA en el GPIO 21 y SCL en el GPIO 22), leyendo los seis ejes a unos 111 Hz.
 
-Los datos se recolectaron con el Data Forwarder de Edge Impulse a través del puerto serie, usando el programa de `firmware/mpu_datos`. Se grabaron movimientos reales de cada clase: caminar, subir y bajar escaleras y deslizar la placa sobre una superficie para transporte; golpes de distinta fuerza contra la mesa y la caja, en muestras de 3 segundos con un solo golpe cada una; y volcadas hacia los cinco lados, en muestras de 5 segundos. El conjunto final reúne 5 minutos y 30 segundos de datos en 62 muestras, 56 de entrenamiento y 6 de prueba. El reparto se hizo estratificado por etiqueta para que todas las clases tuvieran muestras de prueba, y las muestras que se agregaron después, para mejorar el modelo, quedaron todas en entrenamiento, por eso la proporción final es cercana a 89 % y 11 %.
+Los datos se recolectaron con el Data Forwarder de Edge Impulse a través del puerto serie, usando el programa de `firmware/mpu6050/mpu_datos`. Se grabaron movimientos reales de cada clase: caminar, subir y bajar escaleras y deslizar la placa sobre una superficie para transporte; golpes de distinta fuerza contra la mesa y la caja, en muestras de 3 segundos con un solo golpe cada una; y volcadas hacia los cinco lados, en muestras de 5 segundos. El conjunto final reúne 5 minutos y 30 segundos de datos en 62 muestras, 56 de entrenamiento y 6 de prueba. El reparto se hizo estratificado por etiqueta para que todas las clases tuvieran muestras de prueba, y las muestras que se agregaron después, para mejorar el modelo, quedaron todas en entrenamiento, por eso la proporción final es cercana a 89 % y 11 %.
 
 ![Conjunto de datos en Edge Impulse](docs/img/mpu6050-datos.png)
 
@@ -57,7 +57,7 @@ La clase más débil es volcada: el 9.4 % de sus ventanas se clasificó como gol
 
 El modelo se construyó en tres vueltas. La primera versión, con 30 muestras, dio 84.9 % en prueba; al agregar más volcadas en las cinco posiciones subió a 91.3 %, y al agregar más golpes llegó a 95.24 %. Hay que tomar estos números con cuidado: la prueba son solo 6 muestras, así que un solo error mueve mucho el resultado y la cifra es un estimado grueso, no una garantía.
 
-El modelo se exportó como librería de Arduino (archivo en `modelo/mpu6050`), con el compilador EON y en versión de punto flotante. Edge Impulse estima, para un Cortex-M4F a 80 MHz, 44 ms de procesamiento en total, 6.1 KB de RAM y 17.7 KB de memoria flash. Son estimaciones y no mediciones en la ESP32, que es más rápida. El programa de `firmware/mpu_mqtt` junta 2 segundos de lecturas, corre el modelo y publica la clase en `cadena_frio1/movimiento` solo si la confianza es de 0.60 o más, para evitar alarmas por resultados dudosos. En pruebas reales con la placa, la caja quieta se clasificó como reposo, un roce fuerte contra la mesa se leyó como golpe, y al empezar a mover la caja a veces aparecía volcada un momento antes de pasar a transporte.
+El modelo se exportó como librería de Arduino (archivo en `modelo/mpu6050`), con el compilador EON y en versión de punto flotante. Edge Impulse estima, para un Cortex-M4F a 80 MHz, 44 ms de procesamiento en total, 6.1 KB de RAM y 17.7 KB de memoria flash. Son estimaciones y no mediciones en la ESP32, que es más rápida. El programa de `firmware/mpu6050/mpu_mqtt` junta 2 segundos de lecturas, corre el modelo y publica la clase en `cadena_frio1/movimiento` solo si la confianza es de 0.60 o más, para evitar alarmas por resultados dudosos. En pruebas reales con la placa, la caja quieta se clasificó como reposo, un roce fuerte contra la mesa se leyó como golpe, y al empezar a mover la caja a veces aparecía volcada un momento antes de pasar a transporte.
 
 ## Modelo de la cámara (ESP32-CAM)
 
