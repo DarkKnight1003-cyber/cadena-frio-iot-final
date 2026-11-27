@@ -24,3 +24,37 @@ flowchart LR
 Cada placa ejecuta su modelo de Edge Impulse y publica el resultado por MQTT en un tema propio, con el formato `{"clase": "golpe", "confianza": 0.87}`. La temperatura y la humedad viajan como números en los temas `cadena_frio1/temperatura` y `cadena_frio1/humedad`, el estado del modelo térmico en `cadena_frio1/estado`, el movimiento en `cadena_frio1/movimiento` y la cámara en `cadena_frio1/camara`.
 
 Un servicio de ingesta escrito en Python se suscribe al broker Mosquitto y guarda cada mensaje en InfluxDB. Grafana lee esa base de datos para mostrar el tablero y evalúa reglas de alarma cada minuto; cuando una se cumple, manda un mensaje a Telegram. Por otro lado, un servidor MCP con cuatro herramientas consulta la misma base de datos, de modo que se puede preguntar por ejemplo «¿cuál es el estado actual de la caja?» desde Claude, Gemini, ChatGPT o VS Code. Todo el servidor corre con Docker Compose en una sola máquina virtual de AWS.
+
+
+## Modelos de IA
+
+### Modelo de movimiento (MPU6050)
+
+Este modelo reconoce cuatro situaciones de la caja: reposo (quieta), transporte (llevada con movimiento continuo y suave), golpe (impacto corto) y volcada (caja tumbada). Se entrenó en Edge Impulse, en el proyecto `cadena-frio-movimiento`, con el acelerómetro y el giroscopio de un MPU6050 conectado a una ESP32 por I2C (SDA en el GPIO 21 y SCL en el GPIO 22), leyendo los seis ejes a unos 111 Hz.
+
+Los datos se recolectaron con el Data Forwarder de Edge Impulse a través del puerto serie, usando el programa de `firmware/mpu_datos`. Se grabaron movimientos reales de cada clase: caminar, subir y bajar escaleras y deslizar la placa sobre una superficie para transporte; golpes de distinta fuerza contra la mesa y la caja, en muestras de 3 segundos con un solo golpe cada una; y volcadas hacia los cinco lados, en muestras de 5 segundos. El conjunto final reúne 5 minutos y 30 segundos de datos en 62 muestras, 56 de entrenamiento y 6 de prueba. El reparto se hizo estratificado por etiqueta para que todas las clases tuvieran muestras de prueba, y las muestras que se agregaron después, para mejorar el modelo, quedaron todas en entrenamiento, por eso la proporción final es cercana a 89 % y 11 %.
+
+![Conjunto de datos en Edge Impulse](docs/img/mpu6050-datos.png)
+
+El impulse corta la señal en ventanas de 2 segundos que avanzan cada 200 ms. Cada ventana pasa por un bloque de Spectral Analysis (FFT de 16 puntos) que la resume en 78 características, y luego por una red neuronal pequeña con dos capas ocultas de 20 y 10 neuronas y cuatro salidas, entrenada durante 30 ciclos con una tasa de aprendizaje de 0.0005.
+
+En la validación, el modelo llegó a una precisión de 98.5 % con una pérdida de 0.09. Ese número es optimista, porque las ventanas se solapan y ventanas casi iguales de una misma muestra pueden caer en entrenamiento y en validación. La medida que más vale es la de las 6 muestras de prueba, que el modelo nunca vio durante el entrenamiento.
+
+![Entrenamiento y validación](docs/img/mpu6050-entrenamiento.png)
+
+Sobre las muestras de prueba, el modelo alcanzó una precisión de 95.24 %, con un área bajo la curva ROC de 0.99 y una precisión, un recall y un F1 ponderados de 0.96, 0.95 y 0.95. Por clase, el resultado fue el siguiente.
+
+| Clase | Aciertos | F1 |
+|---|---|---|
+| reposo | 100 % | 0.98 |
+| transporte | 100 % | 1.00 |
+| golpe | 100 % | 0.89 |
+| volcada | 81.3 % | 0.90 |
+
+La clase más débil es volcada: el 9.4 % de sus ventanas se clasificó como golpe, el 6.3 % como reposo y el 3.1 % quedó sin decisión (el modelo no llegó al 60 % de confianza en ninguna clase). Nuestra hipótesis, que no hemos comprobado, es que las muestras de volcada empiezan con la caja todavía derecha durante poco más de un segundo y esas ventanas llevan la etiqueta volcada aunque se parecen al reposo. Una mejora posible es recortar ese inicio de las muestras.
+
+![Resultados sobre las muestras de prueba](docs/img/mpu6050-prueba.png)
+
+El modelo se construyó en tres vueltas. La primera versión, con 30 muestras, dio 84.9 % en prueba; al agregar más volcadas en las cinco posiciones subió a 91.3 %, y al agregar más golpes llegó a 95.24 %. Hay que tomar estos números con cuidado: la prueba son solo 6 muestras, así que un solo error mueve mucho el resultado y la cifra es un estimado grueso, no una garantía.
+
+El modelo se exportó como librería de Arduino (archivo en `modelo/mpu6050`), con el compilador EON y en versión de punto flotante. Edge Impulse estima, para un Cortex-M4F a 80 MHz, 44 ms de procesamiento en total, 6.1 KB de RAM y 17.7 KB de memoria flash. Son estimaciones y no mediciones en la ESP32, que es más rápida. El programa de `firmware/mpu_mqtt` junta 2 segundos de lecturas, corre el modelo y publica la clase en `cadena_frio1/movimiento` solo si la confianza es de 0.60 o más, para evitar alarmas por resultados dudosos. En pruebas reales con la placa, la caja quieta se clasificó como reposo, un roce fuerte contra la mesa se leyó como golpe, y al empezar a mover la caja a veces aparecía volcada un momento antes de pasar a transporte.
