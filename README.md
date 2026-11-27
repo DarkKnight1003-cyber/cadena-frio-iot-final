@@ -58,3 +58,29 @@ La clase más débil es volcada: el 9.4 % de sus ventanas se clasificó como gol
 El modelo se construyó en tres vueltas. La primera versión, con 30 muestras, dio 84.9 % en prueba; al agregar más volcadas en las cinco posiciones subió a 91.3 %, y al agregar más golpes llegó a 95.24 %. Hay que tomar estos números con cuidado: la prueba son solo 6 muestras, así que un solo error mueve mucho el resultado y la cifra es un estimado grueso, no una garantía.
 
 El modelo se exportó como librería de Arduino (archivo en `modelo/mpu6050`), con el compilador EON y en versión de punto flotante. Edge Impulse estima, para un Cortex-M4F a 80 MHz, 44 ms de procesamiento en total, 6.1 KB de RAM y 17.7 KB de memoria flash. Son estimaciones y no mediciones en la ESP32, que es más rápida. El programa de `firmware/mpu_mqtt` junta 2 segundos de lecturas, corre el modelo y publica la clase en `cadena_frio1/movimiento` solo si la confianza es de 0.60 o más, para evitar alarmas por resultados dudosos. En pruebas reales con la placa, la caja quieta se clasificó como reposo, un roce fuerte contra la mesa se leyó como golpe, y al empezar a mover la caja a veces aparecía volcada un momento antes de pasar a transporte.
+
+## Modelo de la cámara (ESP32-CAM)
+
+La cámara vigila el estado de la caja y distingue tres situaciones: caja abierta, caja cerrada y sin caja. Este modelo lo entrenó John con Edge Impulse usando una ESP32-CAM AI Thinker con sensor GC2145. La cámara captura una imagen de 320x240 píxeles cada 3 segundos, la reduce a 96x96 y la clasifica dentro de la misma placa. Si ninguna clase alcanza el 65 % de confianza, la placa no publica nada, para no inventar un estado.
+
+### Datos
+
+El conjunto de datos tiene 428 imágenes tomadas con la propia cámara, repartidas en 346 para entrenamiento (81 %) y 82 para prueba (19 %). Las tres clases son `caja_abierta`, `caja_cerrada` y `sin_caja`.
+
+![Datos de la cámara](docs/img/camara-datos.png)
+
+### Entrenamiento
+
+El modelo se entrenó con transferencia de aprendizaje y alcanzó 78.6 % de exactitud en validación, con una pérdida de 0.47 y un área bajo la curva ROC de 0.97. La matriz de confusión muestra que `caja_abierta` se reconoce bien (96.2 %) y `sin_caja` también (81.3 %), pero `caja_cerrada` es la clase más débil: solo 60.7 % de acierto, y un 39.3 % de esas imágenes se confunden con `caja_abierta`. Es razonable, porque desde la cámara una caja entreabierta y una cerrada se parecen bastante.
+
+![Entrenamiento de la cámara](docs/img/camara-entrenamiento.png)
+
+### Prueba
+
+Con las 82 imágenes de prueba, que el modelo nunca vio durante el entrenamiento, la exactitud fue de 96.34 %. `caja_abierta` y `sin_caja` se clasificaron sin errores, y `caja_cerrada` acertó el 90 %, con el 10 % restante marcado como incierto (el modelo prefirió no decidir) en lugar de equivocarse. Los resultados de la prueba son mejores que los de validación; como el conjunto de prueba es pequeño y sus imágenes se parecen a las de entrenamiento, estos números hay que tomarlos con cuidado, y la verificación más honesta es la prueba en vivo con la placa conectada al servidor.
+
+![Prueba de la cámara](docs/img/camara-prueba.png)
+
+### Integración con el servidor
+
+La placa publica el resultado en el tema `cadena_frio1/camara` con el formato `{"clase": "caja_abierta", "confianza": 0.93}`. El servidor guarda las tres clases en InfluxDB, el tablero de Grafana las muestra y la clase `caja_abierta` dispara la alarma de Telegram.
