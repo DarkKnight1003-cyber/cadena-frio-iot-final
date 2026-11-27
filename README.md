@@ -1,5 +1,13 @@
 ﻿# Monitoreo de cadena de frío con IoT e inteligencia artificial
 
+## Integrantes
+
+| Nombre | Código |
+| --- | --- |
+| Juan Esteban Aristizábal García | 22601265 |
+| John Angel Posso | 22615413 |
+| Juan Felipe López | 22615417 |
+
 ## Descripción del caso
 
 Las vacunas y muchos medicamentos deben mantenerse entre 2 y 8 °C desde que salen del fabricante hasta que se aplican. Si la caja de transporte se abre, se golpea, se voltea o se calienta, el producto puede dañarse sin que nadie lo note, y la pérdida se descubre tarde o nunca.
