@@ -110,3 +110,41 @@ Con las 4 muestras de prueba, una por clase, el modelo acertó todas (100 %, con
 ### Limitaciones
 
 Estos resultados perfectos deben leerse con cautela. Los datos son sintéticos y las clases están bien separadas por construcción, y el conjunto de prueba tiene solo cuatro muestras, así que el 100 % demuestra que el modelo aprendió los perfiles que se le dieron, pero no garantiza que funcione igual de bien ante lecturas reales del sensor dentro de la caja, que tienen ruido y transiciones menos limpias. La validación real es la prueba en vivo con la placa conectada al servidor.
+
+### Integración con el servidor
+
+La placa lee el sensor cada 2 segundos y publica la temperatura y la humedad en `cadena_frio1/temperatura` y `cadena_frio1/humedad`. Cada 30 lecturas, es decir cada minuto, ejecuta el modelo y publica el estado en `cadena_frio1/estado` con el formato `{"clase": "normal", "confianza": 0.98}`, solo si la confianza es de 0.60 o más. El servidor guarda todo en InfluxDB, Grafana muestra las gráficas y el estado, y cualquier estado distinto de `normal` dispara la alarma de Telegram.
+
+## Problemas y soluciones
+
+### Mensajes retenidos en MQTT
+
+Cuando un cliente publica un mensaje con la bandera de retención, el broker lo guarda y se lo entrega a cualquiera que se conecte después, aunque sea una lectura vieja. Eso hacía que el servidor, al reiniciarse, registrara datos antiguos como si fueran nuevos. Se resolvió de dos formas: el servicio de ingesta ignora los mensajes marcados como retenidos, y todas las placas publican sin retención (es el comportamiento por defecto de la librería PubSubClient). Además, cada placa usa un identificador de cliente distinto (`esp32-mpu`, `esp32-cam`, `esp32-temp`), porque si dos placas usaran el mismo, el broker desconecta a la anterior cada vez que entra la otra.
+
+### Data Forwarder de Edge Impulse
+
+Para recolectar los datos del MPU6050 se usó el Data Forwarder por línea de comandos. Con Node.js 26 la autenticación fallaba con el mensaje de clave incorrecta, y los comandos se quedaban pegados. Se resolvió instalando Node.js 22 con `fnm`, creando un proyecto nuevo y usando una clave de API de tipo desarrollo. Además, `npm` no ejecutaba los scripts de instalación de `serialport`, y hubo que reinstalar permitiéndolos de forma explícita. Una lección práctica: las claves de API no se pegan en chats ni en capturas; la que se expuso se eliminó.
+
+### Placa que se cuelga durante la captura
+
+Al tomar muestras de golpes y volcadas, la ESP32 se quedaba sin enviar datos y el forwarder reportaba cero muestras o error 400. La causa eran los cables del bus I2C, que se aflojaban con los movimientos bruscos. Se solucionó afirmando bien las conexiones y reiniciando la placa y el forwarder cada vez que ocurría. Los datos de esas muestras fallidas se descartaron.
+
+### Confusión entre golpe y volcada
+
+Con el primer conjunto de datos el modelo tenía 84.92 % de exactitud en prueba y confundía golpes con volcadas. Se grabaron más muestras de esas dos clases y se volvió a entrenar, y la exactitud pasó por 91.27 % hasta llegar a 95.24 %. La clase más débil sigue siendo la volcada, porque al empezar a mover la caja el modelo a veces la detecta como volcada un instante antes de pasar a transporte.
+
+### Acceso al servidor en AWS
+
+El servidor está en un laboratorio de AWS Academy, que se apaga solo y obliga a iniciarlo de nuevo con Start Lab. La dirección IP elástica se mantiene, así que las placas no necesitan reprogramarse. Para limitar quién puede conectarse, las reglas de entrada del grupo de seguridad (SSH, MQTT, Grafana y la API) aceptan solo direcciones concretas. El inconveniente es que cada red nueva tiene una IP pública distinta, y hay que agregarla antes de usarla. Así se añadió la red de cada compañero para las pruebas de la cámara y la temperatura.
+
+### Alarmas de Telegram
+
+Las alarmas de Grafana no mandan un mensaje por cada evento: se agrupan con un intervalo de varios minutos para no llenar el chat. Se probó que llegan las alertas de movimiento brusco, caja abierta y estado distinto de normal, y se decidió dejar ese comportamiento tal cual, porque evita el exceso de mensajes cuando una condición se mantiene.
+
+### Cliente MCP en VS Code
+
+El servidor MCP, que permite consultar los datos en lenguaje natural, funciona bien con Claude Code. Con el cliente de VS Code la conexión fallaba por autenticación (error 401) y se descartó, ya que el objetivo de poder consultar los datos desde un asistente se cumple con Claude Code.
+
+### Datos sintéticos en el modelo de temperatura
+
+Provocar a propósito una pérdida de frío o una congelación real en el montaje es lento y daña los materiales, así que el modelo de temperatura se entrenó con perfiles sintéticos. La consecuencia es que sus métricas son perfectas y deben leerse con cautela, como se explica en su sección.
