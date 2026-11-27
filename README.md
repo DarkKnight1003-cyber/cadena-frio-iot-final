@@ -214,3 +214,35 @@ El servidor MCP permite preguntar por los datos en lenguaje natural desde un asi
 ```bash
 claude mcp add --transport http cadena-frio http://IP_DEL_SERVIDOR:8000/mcp --header "Authorization: Bearer TU_TOKEN_MCP"
 ```
+
+## Resultados del sistema completo
+
+La prueba integrada se hizo la tarde del 27 de noviembre de 2026 con las tres placas encendidas a la vez, cada una conectada por su propia red WiFi al servidor en AWS. El sensor de movimiento, la cámara y el sensor de temperatura publicaron al mismo tiempo en sus temas MQTT, y el servicio de ingesta guardó cada mensaje en InfluxDB sin pérdidas visibles en el registro: en los logs se ven llegar de forma intercalada las clases de `movimiento` y `camara`, y las lecturas de `temperatura` y `humedad`.
+
+![Registro de la ingesta](docs/img/resultados-logs.png)
+
+### Tablero
+
+El tablero de Grafana mostró en tiempo real el estado de las tres fuentes: el estado que da el modelo de temperatura, la temperatura actual, el movimiento actual y la última clase de la cámara, junto con las gráficas de temperatura y humedad y el historial de clases de cada modelo.
+
+![Tablero de Grafana](docs/img/resultados-grafana.png)
+
+### Alarmas
+
+Las tres reglas de alerta se dispararon y los avisos llegaron al chat de Telegram: temperatura fuera de rango a las 4:32 p. m., movimiento brusco a las 4:56 p. m. y caja abierta a las 4:57 p. m.
+
+![Alertas en Telegram](docs/img/resultados-telegram.png)
+
+La alarma de temperatura se disparó porque el sensor estaba a temperatura ambiente, cerca de 29 °C, fuera del rango seguro de 2 a 8 °C. Eso comprueba el camino completo de la alerta, pero no un escenario real de cadena de frío: durante la prueba la caja no tenía hielo, así que el modelo de temperatura marcó `perdida_frio` todo el tiempo y no se vio en vivo el estado `normal`.
+
+### Consulta por lenguaje natural con MCP
+
+Desde Claude Code se le preguntó al servidor MCP por el estado de la caja en los últimos 10 minutos (hasta las 17:04). La respuesta resumió que las 300 lecturas de temperatura estuvieron fuera del rango seguro, con un mínimo de 28.8 °C, un máximo de 29.0 °C y un promedio de 28.9 °C, y que el modelo marcó pérdida de frío en las 10 evaluaciones con confianza de 1.0. De la cámara reportó 142 detecciones: 74 de caja abierta (52 %), 35 de sin caja y 33 de caja cerrada. Del sensor de movimiento reportó 224 detecciones: 113 de reposo, 103 de volcada, 7 de golpe y 1 de transporte. En su conclusión, el asistente interpretó que la caja estaba comprometida, y aclaró que ese resultado sería coherente si la prueba se hacía en el banco sin hielo, que era el caso.
+
+![Consulta MCP, temperatura y cámara](docs/img/resultados-mcp-1.png)
+![Consulta MCP, movimiento](docs/img/resultados-mcp-2.png)
+![Consulta MCP, conclusión](docs/img/resultados-mcp-3.png)
+
+### Observaciones
+
+En la prueba en vivo, el sensor de movimiento publicó con confianzas muy variables: en el registro aparecen clasificaciones de reposo entre 0.66 y 0.97, y volcadas con 0.67, cerca del umbral de 0.60 que se fijó para publicar. La cantidad alta de volcadas refleja que la caja se manipuló y se inclinó durante las pruebas, y coincide con la debilidad ya conocida de ese modelo al pasar entre clases. La cámara fue más estable: sus clasificaciones suelen superar el 0.90 de confianza, con algunas oscilaciones a `sin_caja` cuando la caja salió del encuadre.
