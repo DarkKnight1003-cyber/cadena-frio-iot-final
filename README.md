@@ -20,18 +20,18 @@ Este proyecto propone una caja inteligente que vigila su propio estado. Mide tem
 flowchart LR
   A["ESP32 + MPU6050<br/>modelo de movimiento"] -->|MQTT| B
   C["ESP32 + DHT22<br/>modelo de estado térmico"] -->|MQTT| B
-  D["ESP32-CAM<br/>modelo de caja abierta o cerrada"] -->|MQTT| B
+  D["ESP32-CAM<br/>modelo de caja abierta, cerrada o sin caja"] -->|MQTT| B
   B["Mosquitto<br/>broker MQTT"] --> E["Servicio de ingesta<br/>Python"]
   E --> F[("InfluxDB")]
   F --> G["Grafana<br/>tablero y alarmas"]
   G -->|alerta| H["Telegram"]
   F --> I["Servidor MCP<br/>Python"]
-  I --> J["Claude, Gemini, ChatGPT, VS Code"]
+  I --> J["Asistente de IA<br/>probado con Claude Code"]
 ```
 
 Cada placa ejecuta su modelo de Edge Impulse y publica el resultado por MQTT en un tema propio, con el formato `{"clase": "golpe", "confianza": 0.87}`. La temperatura y la humedad viajan como números en los temas `cadena_frio1/temperatura` y `cadena_frio1/humedad`, el estado del modelo térmico en `cadena_frio1/estado`, el movimiento en `cadena_frio1/movimiento` y la cámara en `cadena_frio1/camara`.
 
-Un servicio de ingesta escrito en Python se suscribe al broker Mosquitto y guarda cada mensaje en InfluxDB. Grafana lee esa base de datos para mostrar el tablero y evalúa reglas de alarma cada minuto; cuando una se cumple, manda un mensaje a Telegram. Por otro lado, un servidor MCP con cuatro herramientas consulta la misma base de datos, de modo que se puede preguntar por ejemplo «¿cuál es el estado actual de la caja?» desde Claude, Gemini, ChatGPT o VS Code. Todo el servidor corre con Docker Compose en una sola máquina virtual de AWS.
+Un servicio de ingesta escrito en Python se suscribe al broker Mosquitto y guarda cada mensaje en InfluxDB. Grafana lee esa base de datos para mostrar el tablero y evalúa reglas de alarma cada minuto; cuando una se cumple, manda un mensaje a Telegram. Por otro lado, un servidor MCP con cuatro herramientas consulta la misma base de datos, de modo que se puede preguntar por ejemplo «¿cuál es el estado actual de la caja?» desde un asistente de IA. Lo probamos con Claude Code. Todo el servidor corre con Docker Compose en una sola máquina virtual de AWS.
 
 
 ## Modelos de IA
