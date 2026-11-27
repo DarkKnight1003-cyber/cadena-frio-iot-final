@@ -148,3 +148,69 @@ El servidor MCP, que permite consultar los datos en lenguaje natural, funciona b
 ### Datos sintéticos en el modelo de temperatura
 
 Provocar a propósito una pérdida de frío o una congelación real en el montaje es lento y daña los materiales, así que el modelo de temperatura se entrenó con perfiles sintéticos. La consecuencia es que sus métricas son perfectas y deben leerse con cautela, como se explica en su sección.
+
+## Cómo ejecutarlo
+
+### 1. Servidor
+
+El servidor corre en una máquina con Docker y Docker Compose (en este proyecto, una instancia EC2 de AWS con Ubuntu). Los puertos 22, 1883, 3000 y 8000 deben estar abiertos en el grupo de seguridad, limitados a las direcciones IP que vayan a conectarse.
+
+1. Clona el repositorio y entra a la carpeta del servidor:
+
+```bash
+git clone https://github.com/DarkKnight1003-cyber/cadena-frio-iot-final.git
+cd cadena-frio-iot-final/servidor
+```
+
+2. Crea el archivo de variables a partir del ejemplo y rellénalo con tus propias claves:
+
+```bash
+cp .env.example .env
+nano .env
+```
+
+3. Prepara las carpetas de Mosquitto y copia su configuración:
+
+```bash
+mkdir -p mosquitto/config mosquitto/data
+cp mosquitto/mosquitto.conf mosquitto/config/mosquitto.conf
+```
+
+4. Crea el usuario del bróker MQTT. El comando pide la contraseña, que debe ser la misma que pusiste en `MQTT_PASSWORD` dentro de `.env`:
+
+```bash
+docker run --rm -it -v "$PWD/mosquitto/config:/mosquitto/config" eclipse-mosquitto:2 mosquitto_passwd -c /mosquitto/config/passwd cadena_frio_iot
+```
+
+5. Levanta todos los servicios y comprueba que estén arriba:
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+Deben aparecer cinco contenedores: `mosquitto`, `influxdb`, `grafana`, `ingesta` y `mcp`. Para ver qué está guardando la ingesta se usa `docker compose logs --tail 10 ingesta`. Si todavía no hay placas conectadas, el programa `ingesta/simulador.py` publica datos de prueba para ver el flujo completo.
+
+### 2. Grafana y alarmas
+
+1. Entra a `http://IP_DEL_SERVIDOR:3000` con el usuario `admin` y la clave de `GRAFANA_PASSWORD`.
+2. Agrega una fuente de datos de tipo InfluxDB con lenguaje Flux, la dirección `http://influxdb:8086`, la organización `cadena_frio`, el bucket `lecturas_iot` y el token de `INFLUX_TOKEN`.
+3. Importa el tablero desde `grafana/dashboard.json` y elige esa fuente de datos.
+4. Para las alarmas, crea un punto de contacto de Telegram con el token de tu bot y el identificador del chat, y reglas de alerta para movimiento brusco (golpe o volcada), caja abierta y temperatura fuera del rango de 2 a 8 °C.
+
+### 3. Placas
+
+Cada placa se programa con el Arduino IDE. Antes de cargar el código hay que instalar la librería del modelo correspondiente desde `Sketch > Incluir biblioteca > Añadir biblioteca .ZIP`, usando el archivo de la carpeta `modelo` de esa placa, además de la librería PubSubClient y las que cada sketch incluya al inicio.
+
+1. Abre el sketch de MQTT de la placa: `firmware/mpu6050/mpu_mqtt`, `firmware/camara/clasificacion_caja_web_v2MQTT` o `firmware/temperatura/clasificacion_temperatura_mqtt`.
+2. Reemplaza los textos `TU_RED_WIFI`, `TU_CLAVE_WIFI` y `TU_CLAVE_MQTT` por los datos reales de tu red y de tu servidor, y la dirección del servidor por la tuya.
+3. Elige la placa (ESP32 Dev Module para el MPU6050 y el DHT22, AI Thinker ESP32-CAM para la cámara), selecciona el puerto y carga el código.
+4. Abre el monitor serie a 115200 baudios. Debe aparecer `MQTT conectado`; si sale un código de error, `-2` suele ser que el servidor no es alcanzable (apagado o IP no autorizada) y `5` que la clave es incorrecta.
+
+### 4. Consulta con el servidor MCP
+
+El servidor MCP permite preguntar por los datos en lenguaje natural desde un asistente. Con Claude Code se conecta así, usando el valor de `MCP_TOKEN`:
+
+```bash
+claude mcp add --transport http cadena-frio http://IP_DEL_SERVIDOR:8000/mcp --header "Authorization: Bearer TU_TOKEN_MCP"
+```
