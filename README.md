@@ -84,3 +84,29 @@ Con las 82 imágenes de prueba, que el modelo nunca vio durante el entrenamiento
 ### Integración con el servidor
 
 La placa publica el resultado en el tema `cadena_frio1/camara` con el formato `{"clase": "caja_abierta", "confianza": 0.93}`. El servidor guarda las tres clases en InfluxDB, el tablero de Grafana las muestra y la clase `caja_abierta` dispara la alarma de Telegram.
+
+## Modelo de temperatura (DHT22)
+
+Este modelo clasifica el comportamiento térmico del interior de la caja a partir de las lecturas de temperatura y humedad del sensor DHT22. Distingue cuatro estados: `normal`, `tapa_abierta`, `perdida_frio` y `congelacion`. Lo entrenó Juan F. López con Edge Impulse.
+
+### Datos
+
+El conjunto de datos reúne 1 hora y 36 minutos de lecturas en muestras de 2 minutos, con 44 muestras de entrenamiento y 4 de prueba (92 % y 8 %). Las muestras son **sintéticas**: se generaron perfiles de temperatura y humedad que imitan cada situación (por ejemplo, la temperatura subiendo de forma sostenida cuando la tapa se queda abierta), en lugar de grabarlas durante eventos reales de la caja. Se hizo así porque provocar una pérdida de frío o una congelación real a propósito es lento y daña el montaje.
+
+![Datos de temperatura](docs/img/temperatura-datos.png)
+
+### Entrenamiento
+
+El clasificador usa como características el promedio, el mínimo y el máximo de la temperatura en cada ventana. En el entrenamiento alcanzó 100 % de exactitud, con una matriz de confusión sin errores en ninguna de las cuatro clases.
+
+![Entrenamiento de temperatura](docs/img/temperatura-entrenamiento.png)
+
+### Prueba
+
+Con las 4 muestras de prueba, una por clase, el modelo acertó todas (100 %, con un área bajo la curva ROC de 1.00).
+
+![Prueba de temperatura](docs/img/temperatura-prueba.png)
+
+### Limitaciones
+
+Estos resultados perfectos deben leerse con cautela. Los datos son sintéticos y las clases están bien separadas por construcción, y el conjunto de prueba tiene solo cuatro muestras, así que el 100 % demuestra que el modelo aprendió los perfiles que se le dieron, pero no garantiza que funcione igual de bien ante lecturas reales del sensor dentro de la caja, que tienen ruido y transiciones menos limpias. La validación real es la prueba en vivo con la placa conectada al servidor.
